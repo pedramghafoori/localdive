@@ -1,3 +1,4 @@
+import sys
 import time
 
 import AppKit as a
@@ -28,7 +29,8 @@ b.setFrame_(((30, 30), (220, 60)))
 w.contentView().addSubview_(b)
 w.makeKeyAndOrderFront_(None)
 app.activateIgnoringOtherApps_(True)
-a.NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
-    0.55, counter, "tick:", None, True
-)
+if "--static" not in sys.argv:
+    a.NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
+        0.55, counter, "tick:", None, True
+    )
 app.run()
