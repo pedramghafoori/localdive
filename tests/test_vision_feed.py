@@ -89,3 +89,34 @@ def test_context_keeps_prior_semantics_and_transient_on_same_display():
     v._pending[1] = final
     assert v._context() == [start, flash, final]
     assert not v._pending
+
+
+def test_interrupted_capture_invalidates_stale_frame_before_reconnect(monkeypatch):
+    from unittest.mock import Mock
+
+    from localdive.vision import feed
+
+    vision = Vision(semantic=False)
+    vision.displays = [1]
+    vision._remaining = 1
+    first, second = Mock(), Mock()
+    vision._sources = [first]
+    monkeypatch.setattr(feed.subprocess, "Popen", lambda *args, **kwargs: second)
+    vision._latest[1] = object()
+    cancelled = []
+    vision.on_disconnect = lambda: cancelled.append(vision.latest())
+
+    def read(source, display, selector):
+        if source is first:
+            selector.seq = 8
+            raise RuntimeError("ScreenCaptureKit stopped: connection being interrupted")
+        assert source is second
+        assert selector.seq == 8
+        assert selector.reference is None
+
+    monkeypatch.setattr(vision, "_read", read)
+    vision._consume(first, 1)
+    assert cancelled == [None]
+    assert vision.stats["reconnects"] == 1
+    assert vision.done.is_set()
+    assert not vision.error

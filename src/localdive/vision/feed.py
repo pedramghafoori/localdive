@@ -100,10 +100,10 @@ class Vision:
     def __init__(self, semantic=True, replay=0, model=FAST, on_frame=None):
         self.semantic, self.replay, self.model = semantic, replay, model
         self.on_frame = on_frame
-        self.preview_width = 640
-        self.tokens = 60
+        self.preview_width = 416
+        self.tokens = 32
         self.displays = []
-        self.stats = dict(frames=0, selected=0, inferred=0, dropped=0)
+        self.stats = dict(frames=0, selected=0, inferred=0, dropped=0, reconnects=0)
         self.latencies = deque(maxlen=1024)
         self.done = threading.Event()
         self._stop = threading.Event()
@@ -113,6 +113,7 @@ class Vision:
         self._pending = {}
         self._sources = []
         self._remaining = 0
+        self.on_disconnect = None
         self._failure = self._model_error = ""
 
     @property
@@ -189,71 +190,102 @@ class Vision:
     def _consume(self, source, display):
         selector = Selector()
         try:
-            with source.stdout as pipe:
-                while not self._stop.is_set() and (line := pipe.readline()):
-                    meta = json.loads(line)
-                    w, h, stride = meta["width"], meta["height"], meta["stride"]
-                    timestamp = meta["time"]
-                    data = pipe.read(h * stride)
-                    if len(data) != h * stride:
-                        raise RuntimeError("Incomplete screen frame. Restart capture.")
-                    if time.monotonic() - timestamp > 0.25 and not self.replay:
-                        self.stats["dropped"] += 1
-                        continue
-                    image = Image.frombytes("RGB", (w, h), data, "raw", "BGRX", stride)
-                    box, selected = selector.detect(image, timestamp)
-                    frame = Frame(
-                        image,
-                        display,
-                        selector.seq,
-                        timestamp,
-                        meta["x"],
-                        meta["y"],
-                        meta.get("logicalWidth", w),
-                        meta.get("logicalHeight", h),
-                        box,
-                    )
+            for attempt in range(4):
+                try:
+                    self._read(source, display, selector)
+                    return
+                except RuntimeError as exc:
+                    if (
+                        self.replay
+                        or "connection being interrupted" not in str(exc)
+                        or attempt == 3
+                    ):
+                        raise
                     with self._lock:
-                        if self._stop.is_set():
-                            break
-                        self.stats["frames"] += 1
-                        self._latest[display] = frame
-                    if self.on_frame:
-                        self.on_frame(frame, selected)
-                    if selected:
-                        ratio = min(1, self.preview_width / max(w, h))
-                        preview = image.resize(
-                            (max(1, round(w * ratio)), max(1, round(h * ratio))),
-                            Image.Resampling.BOX,
-                        )
-                        x, y, r, b = box
-                        event = Event(timestamp, display, preview, (r - x) * (b - y))
-                        with self._lock:
-                            if self._stop.is_set():
-                                break
-                            self.stats["selected"] += 1
-                            self._trim()
-                            self._history.append(event)
-                            if self.semantic:
-                                self._pending[display] = event
-                                self._lock.notify()
-            if source.wait() or not self.replay:
-                raise RuntimeError(
-                    source.stderr.read().decode(errors="replace").strip()
-                    or "Screen capture ended. Restart the assistant."
-                )
+                        self._latest.pop(display, None)
+                        self._pending.pop(display, None)
+                        self.stats["reconnects"] += 1
+                    if self.on_disconnect:
+                        self.on_disconnect()
+                finally:
+                    if source.poll() is None:
+                        source.terminate()
+                        source.wait()
+                    source.stderr.close()
+                if self._stop.wait(0.5 * (attempt + 1)):
+                    return
+                with self._lock:
+                    if self._stop.is_set():
+                        return
+                    index = self._sources.index(source)
+                    source = subprocess.Popen(
+                        source.args, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+                    )
+                    self._sources[index] = source
+                    selector.reference = None  # new frame gets a new revision
         except Exception as exc:
             if not self._stop.is_set():
                 self._failure = str(exc)
         finally:
-            if source.poll() is None:
-                source.terminate()
-                source.wait()
-            source.stderr.close()
             with self._lock:
                 self._remaining -= 1
                 if not self._remaining:
                     self.done.set()
+
+    def _read(self, source, display, selector):
+        with source.stdout as pipe:
+            while not self._stop.is_set() and (line := pipe.readline()):
+                meta = json.loads(line)
+                w, h, stride = meta["width"], meta["height"], meta["stride"]
+                timestamp = meta["time"]
+                data = pipe.read(h * stride)
+                if len(data) != h * stride:
+                    raise RuntimeError("Incomplete screen frame. Restart capture.")
+                if time.monotonic() - timestamp > 0.25 and not self.replay:
+                    self.stats["dropped"] += 1
+                    continue
+                image = Image.frombytes("RGB", (w, h), data, "raw", "BGRX", stride)
+                box, selected = selector.detect(image, timestamp)
+                frame = Frame(
+                    image,
+                    display,
+                    selector.seq,
+                    timestamp,
+                    meta["x"],
+                    meta["y"],
+                    meta.get("logicalWidth", w),
+                    meta.get("logicalHeight", h),
+                    box,
+                )
+                with self._lock:
+                    if self._stop.is_set():
+                        break
+                    self.stats["frames"] += 1
+                    self._latest[display] = frame
+                if self.on_frame:
+                    self.on_frame(frame, selected)
+                if selected:
+                    ratio = min(1, self.preview_width / max(w, h))
+                    preview = image.resize(
+                        (max(1, round(w * ratio)), max(1, round(h * ratio))),
+                        Image.Resampling.BOX,
+                    )
+                    x, y, r, b = box
+                    event = Event(timestamp, display, preview, (r - x) * (b - y))
+                    with self._lock:
+                        if self._stop.is_set():
+                            break
+                        self.stats["selected"] += 1
+                        self._trim()
+                        self._history.append(event)
+                        if self.semantic:
+                            self._pending[display] = event
+                            self._lock.notify()
+        if source.wait() or not self.replay:
+            raise RuntimeError(
+                source.stderr.read().decode(errors="replace").strip()
+                or "Screen capture ended. Restart the assistant."
+            )
 
     def _context(self):
         display = next(iter(self._pending))

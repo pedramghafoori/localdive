@@ -1,4 +1,5 @@
 """Pinned local models from the upstream registry."""
+
 from localdive.config import available_profiles
 
 _profiles = available_profiles()
