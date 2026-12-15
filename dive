@@ -1,0 +1,69 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")"
+app="$PWD/build/LocalDiveVision.app"
+bin="$app/Contents/MacOS/LocalDiveVision"
+export OLLAMA_HOST=127.0.0.1:11439 OLLAMA_NO_CLOUD=1
+case "${1:-start}" in
+setup)
+ uv sync --frozen --python 3.12 --extra voice
+ scripts/setup-voice.sh
+ if [[ ! -x build/mlx/bin/python ]]; then uv venv --python 3.12 build/mlx; fi
+ uv pip install --python build/mlx/bin/python 'mlx-vlm==0.8.5'
+ .venv/bin/python scripts/setup-ground.py
+ if ! curl -fsS --noproxy '*' http://$OLLAMA_HOST/api/version >/dev/null; then
+  ollama serve & server=$!
+  trap 'kill "$server"' EXIT
+  sleep 2
+ fi
+ for model in $(.venv/bin/python -m localdive.vision.models); do ollama pull "$model"; done
+ "$0" build;;
+build)
+ if [[ ! -x build/display-feed || native/DisplayFeed.swift -nt build/display-feed ]]; then
+   scripts/build-vision.sh
+ fi
+ if [[ -x "$bin" && "$bin" -nt native/Launcher.swift ]] && codesign -v "$app"; then
+   echo "Launcher already built."
+   exit 0
+ fi
+ mkdir -p "$(dirname "$bin")"
+ cat >"$app/Contents/Info.plist" <<PLIST
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>org.localdive.vision</string>
+<key>CFBundleName</key><string>LocalDiveVision</string>
+<key>CFBundleExecutable</key><string>LocalDiveVision</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>LSUIElement</key><true/>
+<key>NSMicrophoneUsageDescription</key><string>Listen for local voice commands while Dive is active.</string>
+</dict></plist>
+PLIST
+ swiftc -O native/Launcher.swift -o "$bin"
+ codesign -s - --force "$app";;
+stop)
+ pkill -TERM -f "^$bin( |$)" || true
+ sleep 1;;
+doctor)
+ open -nW "$app" --args --probe
+ cat build/permissions; echo " (mic 3 means allowed)"
+ .venv/bin/python -c 'from localdive.vision.voice import missing,MODELS; from localdive.vision.localizer import WEIGHTS; print("Missing voice files",missing(MODELS),"Deixis installed",(WEIGHTS/"model.safetensors").is_file())'
+ .venv/bin/python -m localdive.vision.models;;
+restart|start|menu)
+ "$0" stop
+ case "${1:-start}" in
+
+ menu) open "$app";;
+ *) open "$app" --args --start;;
+ esac;;
+login-on)
+ file="$HOME/Library/LaunchAgents/org.localdive.vision.plist"
+ mkdir -p "$(dirname "$file")"
+ set -C
+ cat >"$file" <<PLIST
+<plist version="1.0"><dict><key>Label</key><string>org.localdive.vision</string>
+<key>ProgramArguments</key><array><string>/usr/bin/open</string><string>$app</string><string>--args</string><string>--start</string></array>
+<key>RunAtLoad</key><true/></dict></plist>
+PLIST
+ echo "Enabled at next login.";;
+login-off) mv "$HOME/Library/LaunchAgents/org.localdive.vision.plist" "build/login-disabled-$(date +%s).plist";;
+*) echo 'Use setup, build, start, stop, restart, menu, doctor, login-on or login-off'; exit 2;;
+esac

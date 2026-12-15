@@ -1,0 +1,8 @@
+version = 1
+name = "LocalDiveVision"
+[setup]
+script = "./dive setup"
+[[actions]]
+name = "Run"
+icon = "run"
+command = "./script/build_and_run.sh"
