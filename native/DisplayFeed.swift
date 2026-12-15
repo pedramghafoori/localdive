@@ -18,6 +18,8 @@ struct Header: Encodable {
     let time: Double
     let scale: Double
     let x, y: Int
+    var logicalWidth: Double?
+    var logicalHeight: Double?
 }
 
 func emit(_ h: Header, _ data: Data) {
@@ -45,7 +47,7 @@ final class Feed: NSObject, SCStreamOutput, SCStreamDelegate {
               status == SCFrameStatus.complete.rawValue,
               let pixels = sample.imageBuffer else { return }
         let timestamp = sample.presentationTimeStamp.seconds
-        guard CGMainDisplayID() == display.displayID, CGDisplayBounds(display.displayID) == display.frame
+        guard CGDisplayBounds(display.displayID) == display.frame
             else { fail("Display changed. Restart the feed.") }
         guard CVPixelBufferLockBaseAddress(pixels, .readOnly) == kCVReturnSuccess else { return }
         defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
@@ -54,7 +56,8 @@ final class Feed: NSObject, SCStreamOutput, SCStreamDelegate {
         let stride = CVPixelBufferGetBytesPerRow(pixels)
         let scale = Double(w) / display.frame.width
         emit(Header(width: w, height: h, stride: stride, time: timestamp,
-                    scale: scale, x: Int(display.frame.minX * scale), y: Int(display.frame.minY * scale)),
+                    scale: scale, x: Int(display.frame.minX), y: Int(display.frame.minY),
+                    logicalWidth: display.frame.width, logicalHeight: display.frame.height),
              Data(bytesNoCopy: base, count: stride * h, deallocator: .none))
     }
 }
@@ -111,14 +114,27 @@ func replay(_ count: Int, paced: Bool) {
             replay(Int(args.last!) ?? 150, paced:args.contains("--paced"))
             return
         }
-        guard args == [args[0], "--live"] else { fail("Choose --live, --probe or --replay [--paced] COUNT") }
+        if args.contains("--displays") {
+            var count: UInt32 = 0
+            guard CGGetActiveDisplayList(0,nil,&count) == .success, count > 0
+                else { fail("No active display") }
+            var ids = [CGDirectDisplayID](repeating:0,count:Int(count))
+            guard CGGetActiveDisplayList(count,&ids,&count) == .success
+                else { fail("Cannot list displays") }
+            print(ids.prefix(Int(count)).map(String.init).joined(separator:" "))
+            return
+        }
+        guard args.count >= 2, args[1] == "--live" else { fail("Choose --live [ID], --displays, --probe or --replay [--paced] COUNT") }
+        guard let id = args.count == 2 ? CGMainDisplayID() : UInt32(args[2])
+            else { fail("Invalid display ID") }
         guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
             fail("Allow Screen Recording for the launching app, restart it and try again.")
         }
         let sources = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly:true)
-        guard let display = sources.displays.first(where: { $0.displayID == CGMainDisplayID() })
-            else { fail("Main display unavailable") }
-        let filter = SCContentFilter(display:display, excludingWindows:[])
+        guard let display = sources.displays.first(where: { $0.displayID == id })
+            else { fail("Display unavailable") }
+        let assistant = sources.applications.filter { $0.bundleIdentifier == "org.localdive.vision" }
+        let filter = SCContentFilter(display:display, excludingApplications:assistant, exceptingWindows:[])
         let config = SCStreamConfiguration()
         let ratio = min(1.0, 1600.0 / max(display.frame.width, display.frame.height))
         config.width = Int((display.frame.width * ratio).rounded())

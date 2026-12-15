@@ -1,0 +1,91 @@
+import json
+import time
+
+import httpx
+import pytest
+from PIL import Image
+
+from localdive.vision.feed import FEED, WINDOW, Event, Frame, Selector, Vision
+
+
+def test_logical_coordinates_and_revision():
+    image = Image.new("RGB", (1600, 901))
+    frame = Frame(image, 9, 1, 1.0, -2560, -200, 2560, 1440, None)
+    assert frame.point(800, 450) == (-1280, 519)
+    assert frame.point(0, 0) == (-2560, -200)
+    for x, y in ((-1, 1), (1600, 100), (100, 901)):
+        with pytest.raises(ValueError):
+            frame.point(x, y)
+    assert frame.signature != Frame(image, 9, 2, 1.01, -2560, -200, 2560, 1440, None).signature
+
+
+def test_detect_static_and_motion():
+    selector = Selector()
+    image = Image.new("RGB", (160, 160))
+    assert selector.detect(image, 0) == ((0, 0, 160, 160), True)
+    assert selector.detect(image, 0.1) == (None, False)
+    image.paste("white", (8, 40, 16, 48))
+    assert selector.detect(image, 1) == ((8, 40, 16, 48), True)
+    image.paste("white", (16, 40, 24, 48))
+    assert selector.detect(image, 1.04) == ((16, 40, 24, 48), False)
+    assert selector.seq == 3
+
+
+def test_forget_expired_visual_data_and_pending_inference():
+    v = Vision()
+    image = Image.new("RGB", (8, 8))
+    now = time.monotonic()
+    old = Event(now - WINDOW - 1, 1, image, 64, "old")
+    new = Event(now, 2, image, 64, "new")
+    v._history.extend([old, new])
+    v._pending.update({1: old, 2: new})
+    summary = v.summary()
+    assert "new" in summary and "old" not in summary
+    assert list(v._history) == [new] and v._pending == {2: new}
+    v.stop()
+    assert v.summary() == "" and not v._pending
+
+
+def test_visual_inference_is_loopback_and_stateful():
+    def receive(req):
+        assert str(req.url) == "http://127.0.0.1:11439/api/chat"
+        message = json.loads(req.content)["messages"][0]
+        assert "loading" in message["content"] and len(message["images"]) == 1
+        return httpx.Response(200, json={"message": {"content": "done"}})
+
+    image = Image.new("RGB", (8, 8))
+    with httpx.Client(transport=httpx.MockTransport(receive)) as client:
+        assert (
+            Vision()._describe(client, [Event(1, 1, image, 64, "loading"), Event(2, 1, image, 64)])
+            == "done"
+        )
+
+
+@pytest.mark.skipif(not FEED.exists(), reason="Compile DisplayFeed with scripts/build-vision.sh")
+def test_replay_captures_brief_notification_and_dismissal():
+    selected = []
+    v = Vision(
+        semantic=False, replay=150, on_frame=lambda f, s: selected.append(f.changed) if s else None
+    ).start()
+    try:
+        assert v.done.wait(15)
+        assert not v.error
+        assert v.stats["frames"] == 150
+        assert 4 <= v.stats["selected"] < 15
+        assert selected[-2:] == [(320, 52, 1244, 540), (884, 52, 1244, 140)]
+        assert v.latest().seq > len(selected)
+    finally:
+        v.stop()
+    assert not v.latest()
+
+
+def test_context_keeps_prior_semantics_and_transient_on_same_display():
+    image = Image.new("RGB", (8, 8))
+    v = Vision()
+    start = Event(0, 1, image, 64, "loading")
+    flash = Event(2, 1, image, 50)
+    final = Event(3, 1, image, 50)
+    v._history.extend([start, Event(1, 1, image, 3), flash, Event(2, 2, image, 64), final])
+    v._pending[1] = final
+    assert v._context() == [start, flash, final]
+    assert not v._pending
