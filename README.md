@@ -1,3 +1,48 @@
+# LocalDiveVision for Apple Silicon
+
+This fork adds a native menu bar assistant to LocalDive. The original cross-platform guide follows below. **Use the Dive launcher for the local-only workflow.** The upstream CLI, MCP server, optional providers and setup wizard are separate entry points.
+
+## Start on this Mac
+
+In Finder, open the project’s `build/LocalDiveVision.app` and choose **Start / restart listening** from **○ Dive**. The filled circle means the service is starting or active. Open the menu for status, partial English transcripts and errors. Wait for **Listening** before speaking. Double Escape within 600 ms stops the assistant. Quit or Stop from the menu also works.
+
+Try “Open Calculator”, “Scroll down” with the pointer over a scrollable front window, “Click History”, “Press Tab”, or “What changed on this screen?” Keep the target app frontmost and the pointer on its display. Use headphones. Speech during playback interrupts the reply. Repeat your request once playback stops.
+
+* Direct voice commands can scroll or open Calculator, TextEdit, Safari, Finder, Notes and Calendar. Anyone audible nearby can trigger them. There is no wake word.
+* Clicks, navigation keys and every model-planned action require a fresh physical F8 (often Fn+F8) within 12 seconds. Review the app, label or global point first. For uncertain coordinates, cancel. Each plan stops after five steps. Moving the pointer or using the keyboard cancels work. Say “cancel” to interrupt.
+* There is no arbitrary typing, shell execution, purchasing or messaging tool. An approved click can still have consequences. Avoid sensitive workflows. A reported press confirms dispatch, not the business outcome.
+* Visual memory can miss, misread or repeat a change. The assistant may decline an action on a busy screen. Retry once animations settle. If capture disconnects, restart. Check the actual screen before retrying an action.
+
+## Installation and commands
+
+On Apple Silicon with Xcode command line tools, Homebrew Ollama in /opt/homebrew/bin and uv, run these commands from the checkout. Setup downloads public models and dependencies. Reserve at least 50 GB for installation and temporary downloads.
+
+```sh
+./dive setup
+./dive doctor
+./dive start
+./dive stop
+./dive restart
+```
+
+Grant the built app Screen & System Audio Recording, Accessibility, Input Monitoring and Microphone under **System Settings → Privacy & Security** when asked. Restart after changing permissions. Doctor reports screen, ax and input as true and mic as 3 when allowed. A 0 means macOS has no microphone decision yet. Rebuilding this locally signed app can require reauthorization. Keep the app inside build. For optional automatic startup at the next login use `./dive login-on` and undo with `./dive login-off`. Leave this off on shared Macs. `./dive menu` opens without listening.
+
+Use `./dive build` after native changes or `./script/build_and_run.sh` to rebuild and restart. If model startup fails, quit Dive, check for another server on port 11439 and rerun setup. Keep that port reserved for this assistant. For development, start the local server as shown in [the benchmark report](docs/vision-benchmarks.md). Use `.venv/bin/python -m localdive.vision` for foreground troubleshooting only with a trusted terminal and local permissions. It prints live status including transcripts. Do not redirect this to a file.
+
+## How it works
+
+ScreenCaptureKit requests 30 frames per second per active display, without audio or cursor. It streams BGRA pixels through pipes and uses the display’s logical bounds for Retina mapping. A reduced-image comparison finds changed regions, skips duplicates and limits motion samples. The observer keeps at most 512 previews within 30 seconds across monitors and one pending update per display. It feeds ordered images and prior observations to Qwen 3.5 4B. This is state maintained by the application across inference calls. It does not stream 30 frames per second into a video model. A current frame per monitor remains available for targeting. Separate threads capture, summarize, process speech, plan, verify and play replies. Cancelling invalidates actions immediately. A running inference can finish before the next plan begins.
+
+Silero detects speech, NeMo FastConformer streams English text, Moonshine Base rechecks uncertain phrases and Kokoro speaks locally. Simple instructions skip the planner. Qwen 3.5 27B handles questions and multi-step plans. macOS Accessibility targets unique controls. The visual fallback runs Deixis 4B through a separate offline MLX interpreter. It compares the current display revision, foreground app and user activity before dispatch. Image text and prior summaries are untrusted evidence. Model output cannot approve actions.
+
+Runtime uses local files, in-memory buffers, local pipes and loopback Ollama at 127.0.0.1 port 11439 with cloud models disabled on startup. No raw recordings are written by the assistant. Model caches, swap and OS diagnostics are outside that guarantee. Operating networked applications can cause their own network traffic. Stop when working with secrets. The app does not change your default Ollama service.
+
+See [tests, measurements and limitations](docs/vision-benchmarks.md).
+
+---
+
+## Original upstream guide
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/png/localdive-banner-dark.png">
