@@ -10,7 +10,6 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-import mss
 from PIL import Image
 
 from localdive.interfaces import Shot
@@ -72,6 +71,8 @@ class MSSScreen:
     @property
     def backend(self) -> Any:
         if self._backend is None:
+            import mss
+
             self._backend = mss.mss()
         return self._backend
 
