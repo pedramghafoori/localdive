@@ -56,7 +56,33 @@ class ModelInfo:
     requires: tuple[str, ...] = ()
 
 
+FINAL_STT = "stt-moonshine-base-en"
+STREAMING_STT = "streaming-nemo-en"
+
 _MODELS = (
+    ModelInfo(
+        key=FINAL_STT,
+        kind="stt",
+        name="Moonshine base, English, quantized",
+        url=f"{RELEASE}/asr-models/sherpa-onnx-moonshine-base-en-quantized-2026-02-27.tar.bz2",
+        size=111_266_225,
+        sha256="43232c1d13013d37317163baec3135bd771a186a4356f28c889bab453bb0e891",
+        license="MIT",
+        languages="en",
+        engine="moonshine_v2",
+    ),
+    ModelInfo(
+        key=STREAMING_STT,
+        kind="stt",
+        name="NeMo streaming FastConformer CTC, English, 80 ms, int8",
+        url=f"{RELEASE}/asr-models/"
+        "sherpa-onnx-nemo-streaming-fast-conformer-ctc-en-80ms-int8.tar.bz2",
+        size=99_459_493,
+        sha256="479759fbd5c69c909e7175d7773105a1bfabf82fa533de68c546c89d85f234e8",
+        license="See NVIDIA's FastConformer streaming model card",
+        languages="en",
+        engine="nemo_streaming_ctc",
+    ),
     ModelInfo(
         key="stt-moonshine-tiny-en",
         kind="stt",
