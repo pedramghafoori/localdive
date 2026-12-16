@@ -2,14 +2,28 @@
 
 import hashlib
 import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1] / "build/deixis"
-root.mkdir(parents=True, exist_ok=True)
+
 base = "https://huggingface.co/eschatialabs/Deixis-4B/resolve/b7d50824ac8741487c16236105d21de340675001/"
 size = 9078620536
 digest = "75fbf632b79cb2dd50c623e127c181f38ae26fc6108913cad353ca532772cd28"
+extra = ["generation_config.json"]
+if "--compare" in sys.argv:
+    root = root.with_name("qwen-mlx")
+    base = "https://huggingface.co/mlx-community/Qwen3.5-4B-4bit/resolve/0e7ffd5c629ef7719d4cbc04069232580bfa9d9c/"
+    size = 3034300695
+    digest = "5fb9acd0246866381cf8c5c354c6db1019f6498eec4ccb4f5edcc71ffeacb2db"
+    extra = [
+        "preprocessor_config.json",
+        "video_preprocessor_config.json",
+        "vocab.json",
+        "model.safetensors.index.json",
+    ]
+root.mkdir(parents=True, exist_ok=True)
 model = root / "model.safetensors"
 chunk = 128 * 1024**2
 
@@ -41,7 +55,7 @@ if __name__ == "__main__":
     for name in (
         "chat_template.jinja",
         "config.json",
-        "generation_config.json",
+        *extra,
         "processor_config.json",
         "tokenizer.json",
         "tokenizer_config.json",
@@ -56,8 +70,8 @@ if __name__ == "__main__":
             for path in paths:
                 file.write(path.read_bytes())
         if not verified(temp):
-            raise ValueError("Deixis checksum failed")
+            raise ValueError("Model checksum failed")
         temp.replace(model)
         for path in paths:
             path.unlink()
-    print("Deixis weights verified.")
+    print(root.name, "weights verified.")

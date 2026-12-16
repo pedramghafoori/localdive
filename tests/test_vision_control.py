@@ -152,3 +152,13 @@ def test_live_button():
         control.stop()
         process.terminate()
         process.wait(timeout=3)
+
+
+def test_navigation_exemption_is_narrow(monkeypatch):
+    monkeypatch.setattr(mac, "focused", lambda: object())
+    monkeypatch.setattr(mac, "_attribute", lambda _, key: "AXWebArea" if key == "AXRole" else False)
+    assert mac.navigation({"kind": "key", "key": "tab"})
+    assert not mac.navigation({"kind": "key", "key": "escape"})
+    assert not mac.navigation({"kind": "click", "target": "Delete"})
+    monkeypatch.setattr(mac, "_attribute", lambda _, key: "AXTextField")
+    assert not mac.navigation({"kind": "key", "key": "tab"})

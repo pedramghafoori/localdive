@@ -5,6 +5,7 @@ import json
 import os
 import selectors
 import subprocess
+import time
 from pathlib import Path
 
 from localdive.perception.screen import png_base64
@@ -28,7 +29,7 @@ def close():
     _worker = None
 
 
-def locate(prompt, image):
+def locate(prompt, image, cancel=None):
     global _worker
     if _worker is None or _worker.poll() is not None:
         _worker = subprocess.Popen(
@@ -48,8 +49,15 @@ def locate(prompt, image):
         _worker.stdin.flush()
         with selectors.DefaultSelector() as selector:
             selector.register(_worker.stdout, selectors.EVENT_READ)
-            if not selector.select(60):
-                raise RuntimeError("Visual targeting timed out. Try naming an accessible control.")
+            deadline = time.monotonic() + 60
+            while not selector.select(0.025):
+                if cancel and cancel.is_set():
+                    _worker.kill()
+                    raise InterruptedError("Targeting interrupted")
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(
+                        "Visual targeting timed out. Try naming an accessible control."
+                    )
             line = _worker.stdout.readline()
             if not line:
                 raise RuntimeError("MLX unavailable. Run ./dive setup and retry.")

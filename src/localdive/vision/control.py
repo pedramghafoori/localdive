@@ -72,8 +72,26 @@ def _attribute(element, name):
     return None if error else value
 
 
+def focused():
+    return _attribute(ax.AXUIElementCreateSystemWide(), "AXFocusedUIElement")
+
+
+def navigation(action):
+    """Only explicit Tab navigation in a read-only browsing context is exempt."""
+    if action != {"kind": "key", "key": "tab"}:
+        return False
+    element = focused()
+    return bool(
+        element
+        and _attribute(element, "AXRole")
+        in {"AXWebArea", "AXGroup", "AXScrollArea", "AXList", "AXTable", "AXOutline", "AXLink"}
+        and not _attribute(element, "AXEditable")
+    )
+
+
 class Control:
-    def __init__(self, on_input, on_stop, on_confirm=None):
+    def __init__(self, on_input, on_stop, on_confirm=None, on_motion=None):
+        self._on_motion = on_motion
         self._on_input, self._on_stop, self._on_confirm = on_input, on_stop, on_confirm
         self._kill = KillSwitch()
         self._tag = secrets.randbits(60) + 1
@@ -160,6 +178,12 @@ class Control:
                     self.stop()
                     self._on_stop()
                     return event
+            if kind == q.kCGEventMouseMoved and self._on_motion:
+                self._generation += 1
+                self._on_motion(
+                    field(event, q.kCGMouseEventDeltaX), field(event, q.kCGMouseEventDeltaY)
+                )
+                return event
             # Fn may be needed to produce F8 on laptop keyboards.
             if kind != q.kCGEventFlagsChanged or q.CGEventGetFlags(event) & _MODIFIERS:
                 self._generation += 1
@@ -194,7 +218,7 @@ class Control:
 
         check()
         kind = action.get("kind")
-        if kind in ("key", "click") and confirmed is not True:
+        if kind in ("key", "click") and confirmed is not True and not navigation(action):
             raise PermissionError("Confirm this action first.")
         if kind == "open" and action.get("app") in APPS:
             name = action["app"]

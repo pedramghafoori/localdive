@@ -115,3 +115,60 @@ def test_launch_waits_for_foreground_after_visual_change(session):
     )
     assert session.perform("open the calculator", Event()) == "Opened Calculator"
     session.control.execute.assert_called_once()
+
+
+def test_simple_and_complex_model_selection(session, monkeypatch):
+    planner = Mock(return_value={"kind": "answer", "text": "done"})
+    monkeypatch.setattr(a, "plan", planner)
+    session.perform("What is visible?", Event())
+    assert planner.call_args.args[-1] == a.FAST
+    session.perform("Compare the two windows", Event())
+    assert planner.call_args.args[-1] == a.PLAN
+
+
+def test_short_context_expires(session):
+    now = a.time.monotonic()
+    session.turns.extend([(now - 121, "old"), (now, "recent")])
+    session.last_goal = "open calculator"
+    session.goal_time = now - 121
+    assert session.recent() == ["recent"]
+    assert not session.last_goal
+    session.submit("clear conversation")
+    assert not session.recent()
+
+
+def test_spoken_correction(session):
+    session.last_goal = "open calculator"
+    session.goal_time = a.time.monotonic()
+    session.front = Mock(
+        side_effect=[("Fixture", 42), ("Fixture", 42), ("Safari", 44), ("Safari", 44)]
+    )
+    assert session.perform("Actually, Safari", Event()) == "Opened Safari"
+
+
+def test_pause_on_drift_and_cancel_on_takeover(session):
+    session.motion(2, 2)
+    assert not session.cancel.is_set()
+    assert session.settle(session.cancel)
+    session.motion(50, 2)
+    assert session.cancel.is_set()
+
+
+def test_cancel_stops_network_request(monkeypatch):
+    import asyncio
+
+    ended = Event()
+    cancel = Event()
+
+    async def busy(self, *args, **kwargs):
+        cancel.set()
+        try:
+            await asyncio.sleep(5)
+        finally:
+            ended.set()
+
+    monkeypatch.setattr(a.httpx.AsyncClient, "post", busy)
+    start = a.time.monotonic()
+    with pytest.raises(InterruptedError):
+        asyncio.run(a.request({}, cancel))
+    assert ended.is_set() and a.time.monotonic() - start < 0.5
