@@ -2,6 +2,57 @@
 
 Measured December 15, 2026 on one Apple M5 Max MacBook Pro with 128 GiB unified memory, macOS 27.0 (26A428), Python 3.12.15 and Ollama 0.40.2. One active display. No customer data entry, communications, payments or production edits. The tests below exercise different parts of the assistant. None is an OSWorld run.
 
+## Current release · F
+
+Earlier sections below describe previous releases. Median / p95 times are in milliseconds. F summarizes 352 px previews in up to 18 tokens, keeps app and motion context, and samples substantial changes after 380 ms. Small changes can wait three seconds. Fine text may be missed.
+
+| Warm run | E replay | F replay | E live | F live |
+|---|---:|---:|---:|---:|
+| Seconds | 20 | 20 | 30 | 30 |
+| Captured / selected / summarized | 600 / 25 / 13 | 600 / 25 / 25 | 874 / 39 / 13 | 877 / 34 / 12 |
+| Summaries per second | 0.65 | 1.25 | 0.43 | 0.40 |
+| Inference | 239 / 354 | 53 / 87 | 380 / 471 | 199 / 331 |
+| Frame to summary | 336 / 1011 | 57 / 226 | 469 / 1085 | 712 / 737 |
+| Total inference seconds | 3.50 | 1.39 | 5.17 | 2.38 |
+| Mean system GPU | 60.83% | 48.11% | 53.96% | 44.86% |
+| Median system CPU | 11.45% | 9.10% | 19.15% | 10.30% |
+
+Both replay modes matched the expected loading, 200 ms alert and dismissal labels in all four cycles. During progress animation, summary rate rose from 0.5 to 2 per second. Live runs saw different activity. Median live frame-to-summary time increased, including time waiting to group changes. There were no stale drops. GPU readings cover the whole Mac with 18 samples per replay and 28 per live run. The 35% goal remains open.
+
+### Voice and interruptions
+
+Three generated voices spoke eight commands with and without added noise at 15 dB signal-to-noise ratio. The comparison used four CPU threads and 200 ms padding. Scores count exact normalized word matches.
+
+| Recognizer | Clean / 24 | Noisy / 24 | Inference ms, 48 trials |
+|---|---:|---:|---:|
+| Moonshine Base | 22 | 14 | 11 / 20 |
+| Parakeet v3, selected | 24 | 22 | 32 / 49 |
+| Parakeet v2 | 24 | 20 | 41 / 65 |
+| Whisper Large v3 Turbo | 24 | 18 | 582 / 723 |
+
+With 224 ms of silence, 12/12 routine phrases matched the direct route versus 7/12 with streaming alone. Speech onset to interruption took 161 / 298 ms. Speech end to decision took 342 / 391 ms, before dispatch. Reducing silence to 128 ms gave 246 / 319 ms but risks splitting natural pauses. Synthesis took 853 / 996 ms. The sub-100 ms interruption and sub-250 ms action goals remain open.
+
+All 12 generated overlapping commands interrupted and matched. Three echo-only trials and 30 seconds of white noise caused no interruptions or commands. Through the Mac speakers and microphone all three guided engines matched 3/3 prompts. A polite launch brought Calculator forward. A longer question gave no response on one attempt and another was interrupted. With a static test window, Dive answered a screen question and accepted “Open Calculator” during the reply window. Speech detection followed the interrupting audio start by 282 ms. Dispatch followed recognition by 62 ms. Actual speaker cutoff was not measured. Double Escape stopped the worker in 239 ms. Human speech and room noise still need testing.
+
+### Planning
+
+On a rendered two-button task each engine matched 10/10 warm trials. Ollama Qwen 4B took 384 / 403 ms, 27B took 1381 / 1417 ms and standalone 4-bit MLX-VLM 4B took 341 / 344 ms. First calls took 441, 2776 and 3307 ms respectively with different cache states. Ollama also uses MLX here and prompt formats differ. Sharing the resident 4B model avoids a second copy. Complex requests retain 27B. Cancelling ten active 27B requests released the client in 23 / 27 ms. GPU completion and audible interruption are separate measurements.
+
+[MiniCPM-o 4.5 on Metal](omni.md) processed all 20 generated one-second chunks and answered both fixture questions. Submission to decode took 150 / 238 ms, excluding audio accumulation and playback. The runner needs files on disk, so live screen and microphone data stay out of it.
+
+Run these from the checkout after the setup described under Reproduce. Optional installers download additional models. Use generated media only for the separate MiniCPM experiment.
+
+```sh
+.venv/bin/python scripts/bench-vision.py EF 20 --synthetic
+.venv/bin/python scripts/bench-vision.py FE 30
+.venv/bin/python scripts/bench-asr.py --install
+.venv/bin/python scripts/bench-barge.py
+.venv/bin/python scripts/bench-voice.py
+.venv/bin/python scripts/setup-ground.py --compare
+.venv/bin/python scripts/bench-engines.py
+.venv/bin/python scripts/bench-interrupt.py
+```
+
 ## Live desktop
 
 Times are median / p95 in milliseconds. The short live runs observed changing desktop content sequentially, including setup activity. No identical sequence of user activity is implied.
@@ -47,7 +98,7 @@ Nearest-rank p95 for capture and model trials. NumPy linear interpolation for sp
 
 ## Decisions
 
-D reduced live median summary latency by about 18% and p95 by 37%. The smaller preview can lose small text, so action grounding uses the larger current frame. D was the initial default. The follow-up below measures the current default E. The fast path bypasses the 27B planner. The main remaining costs are model startup, continual GPU use during motion, speech endpoint detection and planning. The voice pipeline lowered the minimum speech/silence windows from 96/380 ms to 64/320 ms and added a second pass on uncertain speech. Overlapping playback is deliberately cancelled and the utterance must be repeated.
+D reduced live median summary latency by about 18% and p95 by 37%. The smaller preview can lose small text, so action grounding uses the larger current frame. D was the initial default. The follow-up below measures the previous default E. The fast path bypasses the 27B planner. The main remaining costs are model startup, continual GPU use during motion, speech endpoint detection and planning. The voice pipeline lowered the minimum speech/silence windows from 96/380 ms to 64/320 ms and added a second pass on uncertain speech. Overlapping playback is deliberately cancelled and the utterance must be repeated.
 
 The [OpenBMB demo](https://github.com/OpenBMB/MiniCPM-o-Demo) targets CUDA. [llama.cpp-omni](https://github.com/OpenBMB/llama.cpp-omni) supports Metal and full-duplex MiniCPM-o 4.5. Its proactive decision loop and speech pipeline are promising, but separate speech and action control made interruption, approval and measurement independently testable. This was an implementation review, not a local MiniCPM speed test. Ollama selected its MLX runner for Qwen, so these are not independent Ollama versus MLX engine scores. The upstream Deixis Ollama package failed to load a required tensor. The [original weights](https://huggingface.co/eschatialabs/Deixis-4B) worked through [MLX-VLM](https://github.com/Blaizzy/mlx-vlm). This Homebrew Ollama installation lacked structured-output support. The planner requests JSON and rejects invalid responses locally.
 
@@ -66,7 +117,7 @@ Paired 25-second runs on the same Mac used a warm 4B model. Each row has 23 devi
 | Live D | 727 / 46 | 46 | 29.04 | 15.95 | 95.17% | 95 / 96% | 56.1 / 62.3% |
 | Live E | 728 / 46 | 12 | 29.07 | 5.08 | 59.26% | 63 / 96% | 20.7 / 59.6% |
 
-Live detection was 7.35 / 26.02 ms for D and 11.16 / 27.15 ms for E. Individual live summaries were slower at 415 / 522 ms for E versus 339 / 393 ms for D. There were no stale drops, reconnects or thermal warnings. GPU peaks remain high. The new default correctly recalled “Records saved” after dismissal in a separate synthetic trial (3.185 s). Replay inference was 295 / 359 ms for D and 272 / 399 ms for E.
+Live detection was 7.35 / 26.02 ms for D and 11.16 / 27.15 ms for E. Individual live summaries were slower at 415 / 522 ms for E versus 339 / 393 ms for D. There were no stale drops, reconnects or thermal warnings. GPU peaks remain high. E correctly recalled “Records saved” after dismissal in a separate synthetic trial (3.185 s). Replay inference was 295 / 359 ms for D and 272 / 399 ms for E.
 
 All four app permissions passed. The app now waits for an actual microphone buffer before showing Listening. To check event categories without recording speech or screen contents, quit Dive and run `open -n build/LocalDiveVision.app --env DIVE_DIAGNOSTICS=1 --args --start`. Only this opt-in run writes monotonic timestamps and category names to `build/check-PID.log`. Relaunch normally to disable. While listening, `.venv/bin/python scripts/bench-stop.py --live-fixture` opens an isolated window and posts two Escape events 150 ms apart. The first live trial observed worker exit 221 ms after the second event. The feed and dedicated Ollama listener stopped too. This exercises the real event tap via generated key events.
 

@@ -39,7 +39,21 @@ def status(message):
     elif message.startswith("Answer •"):
         diagnostic("answer")
     elif message.startswith("Error"):
-        diagnostic("error")
+        reasons = {
+            "Screen changed": "screen-changed",
+            "Interrupted by": "interrupted",
+            "planner could not": "invalid-plan",
+            "Check the local models": "model",
+            "not found": "no-target",
+            "No answer": "no-answer",
+        }
+        diagnostic(
+            next((f"error-{code}" for part, code in reasons.items() if part in message), "error")
+        )
+    elif message.startswith("Speech interrupted"):
+        diagnostic("repeat")
+    elif message.startswith("Listening •"):
+        diagnostic("speech")
     elif message.startswith("Approve "):
         diagnostic("approval-required")
     elif message.startswith("Hearing "):
@@ -60,9 +74,9 @@ def main():
         test_control = Control(lambda: None, stop.set)
         test_control.start()
         try:
-            scores=compare(status, stop)
+            scores = compare(status, stop)
             if scores:
-                diagnostic("scores "+" ".join(f"{k}={v}" for k,v in scores.items()))
+                diagnostic("scores " + " ".join(f"{k}={v}" for k, v in scores.items()))
         finally:
             test_control.stop()
         return

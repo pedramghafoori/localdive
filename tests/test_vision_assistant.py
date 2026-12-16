@@ -172,3 +172,10 @@ def test_cancel_stops_network_request(monkeypatch):
     with pytest.raises(InterruptedError):
         asyncio.run(a.request({}, cancel))
     assert ended.is_set() and a.time.monotonic() - start < 0.5
+
+
+@pytest.mark.parametrize("question", ["Explain how to add", "What changed?", "How do I save?"])
+def test_question_cannot_dispatch(session, monkeypatch, question):
+    monkeypatch.setattr(a, "infer", lambda *args: '{"kind":"click","target":"Pay"}')
+    assert session.perform(question, Event())
+    session.control.execute.assert_not_called()
