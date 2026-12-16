@@ -16,7 +16,32 @@ from .models import FAST, HOST, PLAN, URL
 from .voice import Voice
 
 
+def diagnostic(event):
+    """Opt-in test counters only. Never persist user text, imagery or audio."""
+    if os.getenv("DIVE_DIAGNOSTICS") != "1":
+        return
+    try:
+        with open(f"build/check-{os.getpid()}.log", "a") as log:
+            log.write(f"{time.monotonic():.3f} {event}\n")
+    except OSError:
+        print("Error • Cannot write diagnostics. Check the build folder.", flush=True)
+
+
 def status(message):
+    if message.startswith("Working •"):
+        diagnostic("instruction")
+    elif message.startswith("Answer •"):
+        diagnostic("answer")
+    elif message.startswith("Error"):
+        diagnostic("error")
+    elif message.startswith("Approve "):
+        diagnostic("approval-required")
+    elif message.startswith("Hearing "):
+        diagnostic("partial")
+    elif message.startswith("Cancelled"):
+        diagnostic("cancelled")
+    elif message.startswith("Checking result"):
+        diagnostic("action-dispatched")
     print(" ".join(str(message).split()), flush=True)
 
 
@@ -69,6 +94,7 @@ def main():
         vision.start()
         threading.Thread(target=assistant.worker, daemon=True).start()
         voice.start()
+        diagnostic("listening")
         error = ""
         while not assistant.shutdown.is_set() and os.getppid() == parent:
             q.CFRunLoopRunInMode(q.kCFRunLoopDefaultMode, 0.04, False)
@@ -86,6 +112,7 @@ def main():
         voice.stop()
         if server:
             server.terminate()
+        diagnostic("stopped")
 
 
 if __name__ == "__main__":

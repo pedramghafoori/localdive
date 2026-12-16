@@ -124,6 +124,7 @@ class Voice:
         self.threads = []
         self.cancelled = Event()
         self.tts = None
+        self.received_audio = Event()
 
     def start(self):
         if self.running.is_set():
@@ -133,8 +134,11 @@ class Voice:
         self.tts = SherpaTTS(synthesizer(), player=AudioPlayer())
         self.audio = Queue(maxsize=12)
         self.overflow.clear()
+        self.received_audio.clear()
         try:
             self.recorder.open()
+            if not self.received_audio.wait(3):
+                raise RuntimeError("No microphone buffers received.")
         except Exception as exc:
             self.recorder.close()
             raise RuntimeError(f"Check microphone access and retry ({exc}).") from exc
@@ -145,6 +149,8 @@ class Voice:
         self.status("Listening")
 
     def _capture(self, block):
+        if not self.received_audio.is_set():
+            self.received_audio.set()
         try:
             self.audio.put_nowait((block.copy(), self.playing or monotonic() < self.echo_until))
         except Full:

@@ -62,3 +62,40 @@ def test_human_input_cancels_unfinished_command():
 def test_no_second_guessing_negation_or_direct_commands(text):
     decoder = Decoder.__new__(Decoder)
     assert decoder.refine(text, None) == text
+
+
+def test_no_listening_indicator_without_audio(monkeypatch):
+    from unittest.mock import Mock
+
+    from localdive.vision import voice
+
+    messages = []
+    instance = Voice(Mock(), Mock(), messages.append)
+    instance.recorder = Mock()
+    monkeypatch.setattr(voice, "Decoder", Mock())
+    monkeypatch.setattr(voice, "synthesizer", Mock())
+    monkeypatch.setattr(voice, "SherpaTTS", Mock())
+    monkeypatch.setattr(instance.received_audio, "wait", lambda timeout: False)
+    with pytest.raises(RuntimeError, match="No microphone"):
+        instance.start()
+    instance.recorder.close.assert_called_once()
+    assert "Listening" not in messages
+
+
+def test_diagnostics_omit_transcripts(tmp_path, monkeypatch):
+    pytest.importorskip("Quartz")
+    from localdive.vision.__main__ import status
+
+    monkeypatch.chdir(tmp_path)
+    directory = tmp_path / "build"
+    directory.mkdir()
+    monkeypatch.delenv("DIVE_DIAGNOSTICS", raising=False)
+    status("Hearing private phrase")
+    assert not list(directory.iterdir())
+    monkeypatch.setenv("DIVE_DIAGNOSTICS", "1")
+    status("Hearing private phrase")
+    status("Working • private phrase")
+    status("Answer • private phrase")
+    data = next(directory.iterdir()).read_text()
+    assert "private" not in data
+    assert [row.split()[1] for row in data.splitlines()] == ["partial", "instruction", "answer"]
