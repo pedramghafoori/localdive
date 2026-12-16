@@ -197,6 +197,7 @@ class AudioPlayer:
         self.device = device
         self._queue: queue.Queue[tuple[np.ndarray, int] | None] = queue.Queue()
         self._stopped = threading.Event()
+        self.on_play: Callable[[np.ndarray, int], None] | None = None
 
     @property
     def stopped(self) -> bool:
@@ -237,6 +238,8 @@ class AudioPlayer:
             samples, rate = item
             if samples.size == 0:
                 continue
+            if self.on_play:
+                self.on_play(samples, rate)
             pa.play(samples, samplerate=rate, device=self.device)
             stream = pa.get_stream()
             while stream is not None and stream.active:

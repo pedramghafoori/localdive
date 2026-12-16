@@ -59,7 +59,44 @@ class ModelInfo:
 FINAL_STT = "stt-moonshine-base-en"
 STREAMING_STT = "streaming-nemo-en"
 
+PARAKEET_EN = "stt-parakeet-v2"
+PARAKEET = "stt-parakeet-v3"
+WHISPER = "stt-whisper-turbo"
+
 _MODELS = (
+    ModelInfo(
+        key=PARAKEET_EN,
+        kind="stt",
+        name="NVIDIA Parakeet TDT 0.6B v2, int8",
+        url=f"{RELEASE}/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2",
+        size=482_440_461,
+        sha256="6fc4426b54aa549a0019b8a75b8dea59164e71790a37ac56a045ad57f915f714",
+        license="CC BY 4.0, NVIDIA",
+        languages="en",
+        engine="parakeet",
+    ),
+    ModelInfo(
+        key=PARAKEET,
+        kind="stt",
+        name="NVIDIA Parakeet TDT 0.6B v3, int8",
+        url=f"{RELEASE}/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
+        size=488_251_891,
+        sha256="a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1",
+        license="CC BY 4.0, NVIDIA",
+        languages="en",
+        engine="parakeet",
+    ),
+    ModelInfo(
+        key=WHISPER,
+        kind="stt",
+        name="Whisper large-v3-turbo, int8",
+        url=f"{RELEASE}/asr-models/sherpa-onnx-whisper-turbo.tar.bz2",
+        size=563_790_207,
+        sha256="b11acbbcd660b44a8e0df33724feb5aaa709cf65668f2823d59f656312544f22",
+        license="MIT",
+        languages="en",
+        engine="whisper_turbo",
+    ),
     ModelInfo(
         key=FINAL_STT,
         kind="stt",

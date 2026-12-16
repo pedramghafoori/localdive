@@ -37,6 +37,7 @@ def test_local_speech_and_interruption():
             decoder.feed(audio[i : i + BLOCK], playback=overlap)
         assert events[0] == "interrupt"
         assert events.count("interrupt") == 1
+        assert events.pop(1) == "Listening • Speech detected"
         if overlap:
             assert len(events) == 2
             assert "repeat" in events[-1]
@@ -58,8 +59,8 @@ def test_human_input_cancels_unfinished_command():
     assert events == ["interrupt", "interrupt", "scroll down"]
 
 
-@pytest.mark.parametrize("text", ["stop", "cancel", "don't press tab", "scroll down", "wait"])
-def test_no_second_guessing_negation_or_direct_commands(text):
+@pytest.mark.parametrize("text", ["stop", "cancel", "don't press tab", "never do that", "wait"])
+def test_no_second_guessing_negation_or_stop(text):
     decoder = Decoder.__new__(Decoder)
     assert decoder.refine(text, None) == text
 
@@ -99,3 +100,33 @@ def test_diagnostics_omit_transcripts(tmp_path, monkeypatch):
     data = next(directory.iterdir()).read_text()
     assert "private" not in data
     assert [row.split()[1] for row in data.splitlines()] == ["partial", "instruction", "answer"]
+
+
+def test_conflicting_direct_commands_are_discarded():
+    from unittest.mock import Mock
+
+    decoder = Decoder.__new__(Decoder)
+    decoder.final = Mock()
+    decoder.final.transcribe.return_value = "Scroll up."
+    assert not decoder.refine("scroll down", None)
+
+
+def test_interruption_requires_distinct_agreed_words():
+    from localdive.vision.voice import distinct_interruption
+
+    assert distinct_interruption("scroll down", "Scroll down.", "Here is a file.")
+    assert not distinct_interruption("scroll down", "Scroll down.", "I can scroll down.")
+    assert not distinct_interruption("scroll down", "Scroll up.", "Here is a file.")
+    assert not distinct_interruption("open", "Open.", True)
+
+
+def test_delayed_playback_echo_gated_and_new_speech_kept():
+    from localdive.vision.voice import PlaybackReference
+
+    rng = np.random.default_rng(42)
+    audio = rng.standard_normal(16000).astype(np.float32)
+    reference = PlaybackReference()
+    reference.remember(audio, SAMPLE_RATE)
+    at = reference.recent[0][0] + 0.75
+    assert reference.matches(audio[8000 : 8000 + BLOCK] * 0.02, at)
+    assert not reference.matches(rng.standard_normal(BLOCK).astype(np.float32), at)
