@@ -11,6 +11,7 @@ import Quartz as q
 from .assistant import Assistant
 from .control import Control
 from .feed import Vision
+from .indicator import Indicator
 from .localizer import PYTHON, WEIGHTS
 from .models import FAST, HOST, PLAN, URL
 from .voice import Voice
@@ -27,7 +28,12 @@ def diagnostic(event):
         print("Error • Cannot write diagnostics. Check the build folder.", flush=True)
 
 
+indicator = None
+
+
 def status(message):
+    if indicator is not None:
+        indicator.events.append(message)
     if message.startswith("Working •"):
         diagnostic("instruction")
     elif message.startswith("Answer •"):
@@ -46,6 +52,21 @@ def status(message):
 
 
 def main():
+    global indicator
+    if os.getenv("DIVE_VOICE_CHECK") == "1":
+        from .voice_check import compare
+
+        stop = threading.Event()
+        test_control = Control(lambda: None, stop.set)
+        test_control.start()
+        try:
+            scores=compare(status, stop)
+            if scores:
+                diagnostic("scores "+" ".join(f"{k}={v}" for k,v in scores.items()))
+        finally:
+            test_control.stop()
+        return
+    indicator = Indicator()
     parent = os.getppid()
     vision = Vision(model=FAST)
     assistant = Assistant(vision, status)
@@ -60,7 +81,9 @@ def main():
         status("Error • Capture interrupted. Action cancelled. Reconnecting…")
 
     vision.on_disconnect = disconnect
-    control = assistant.control = Control(human, assistant.stop, assistant.confirm)
+    control = assistant.control = Control(
+        human, assistant.stop, assistant.confirm, assistant.motion
+    )
     signal.signal(signal.SIGTERM, lambda *_: assistant.shutdown.set())
     server = None
     try:
@@ -90,6 +113,20 @@ def main():
                 or not (WEIGHTS / "model.safetensors").exists()
             ):
                 raise RuntimeError("Missing local models. Run ./dive setup and restart.")
+
+        def warm():
+            # Background preload only. Do not block the first direct command.
+            try:
+                httpx.post(
+                    URL + "/api/generate",
+                    json={"model": PLAN, "keep_alive": -1},
+                    trust_env=False,
+                    timeout=60,
+                ).raise_for_status()
+            except httpx.HTTPError:
+                diagnostic("planner-preload-failed")
+
+        threading.Thread(target=warm, daemon=True).start()
         control.start()
         vision.start()
         threading.Thread(target=assistant.worker, daemon=True).start()
@@ -98,6 +135,8 @@ def main():
         error = ""
         while not assistant.shutdown.is_set() and os.getppid() == parent:
             q.CFRunLoopRunInMode(q.kCFRunLoopDefaultMode, 0.04, False)
+            indicator.update()
+            assistant.forget_expired()
             if not voice.running.is_set():
                 raise RuntimeError("Microphone stopped. Check your input device and restart.")
             if vision.done.is_set():

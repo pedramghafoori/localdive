@@ -47,10 +47,11 @@ doctor)
  cat build/permissions; echo " (mic 3 means allowed)"
  .venv/bin/python -c 'from localdive.vision.voice import missing,MODELS; from localdive.vision.localizer import WEIGHTS; print("Missing voice files",missing(MODELS),"Deixis installed",(WEIGHTS/"model.safetensors").is_file())'
  .venv/bin/python -m localdive.vision.models;;
-restart|start|menu)
+restart|start|menu|voice-test)
  "$0" stop
  case "${1:-start}" in
 
+ voice-test) open -n "$app" --env DIVE_VOICE_CHECK=1 --args --start;;
  menu) open "$app";;
  *) open "$app" --args --start;;
  esac;;
@@ -65,5 +66,5 @@ login-on)
 PLIST
  echo "Enabled at next login.";;
 login-off) mv "$HOME/Library/LaunchAgents/org.localdive.vision.plist" "build/login-disabled-$(date +%s).plist";;
-*) echo 'Use setup, build, start, stop, restart, menu, doctor, login-on or login-off'; exit 2;;
+*) echo 'Use setup, build, start, stop, restart, menu, doctor, voice-test, login-on or login-off'; exit 2;;
 esac
