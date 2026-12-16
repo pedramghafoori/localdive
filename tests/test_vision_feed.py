@@ -120,3 +120,18 @@ def test_interrupted_capture_invalidates_stale_frame_before_reconnect(monkeypatc
     assert vision.stats["reconnects"] == 1
     assert vision.done.is_set()
     assert not vision.error
+
+
+def test_repeated_motion_is_deferred_but_dialog_preempts():
+    v = Vision()
+    image = Image.new("RGB", (8, 8))
+    minor = Event(10.2, 1, image, 1, significant=False)
+    dialog = Event(10.3, 2, image, 64)
+    v._last_call.update({1: 10, 2: 10})
+    v._pending.update({1: minor, 2: dialog})
+    assert v._due(minor) == 13
+    assert v._due(dialog) < 11
+    assert v._context() == [dialog]
+    assert v._context() == [minor]
+    v.adaptive = False
+    assert v._due(minor) == minor.time

@@ -70,8 +70,11 @@ def run(mode, seconds, synthetic):
         latencies = []
     else:
         feed = Vision(
-            semantic=mode in ("C", "D"), replay=seconds * 30 if synthetic else 0, on_frame=record
+            semantic=mode in ("C", "D", "E"),
+            replay=seconds * 30 if synthetic else 0,
+            on_frame=record,
         )
+        feed.adaptive = mode == "E"
         if mode == "C":
             feed.preview_width = 640
             feed.tokens = 60
@@ -104,6 +107,8 @@ def run(mode, seconds, synthetic):
                 cpu=dist(cpu),
                 rss_MiB=dist(rss),
                 system_gpu=dist(gpu),
+                mean_gpu=round(statistics.mean(gpu), 2) if gpu else None,
+                inference_seconds=round(sum(latencies), 2),
                 max_thermal=max(thermal, default=None),
             )
         ),
@@ -118,6 +123,6 @@ if __name__ == "__main__":
     p.add_argument("--synthetic", action="store_true")
     args = p.parse_args()
     for mode in args.modes:
-        if mode not in "ABCD" or (args.synthetic and mode == "A"):
-            p.error("use ABCD live, BCD replay")
+        if mode not in "ABCDE" or (args.synthetic and mode == "A"):
+            p.error("use ABCDE live, BCDE replay")
         run(mode, args.seconds, args.synthetic)

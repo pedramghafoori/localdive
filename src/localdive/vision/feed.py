@@ -58,6 +58,7 @@ class Event:
     preview: Image.Image
     area: int
     note: str = ""
+    significant: bool = True
 
 
 class Selector:
@@ -100,6 +101,8 @@ class Vision:
     def __init__(self, semantic=True, replay=0, model=FAST, on_frame=None):
         self.semantic, self.replay, self.model = semantic, replay, model
         self.on_frame = on_frame
+        self.adaptive = True
+        self._last_call = {}
         self.preview_width = 416
         self.tokens = 32
         self.displays = []
@@ -271,7 +274,10 @@ class Vision:
                         Image.Resampling.BOX,
                     )
                     x, y, r, b = box
-                    event = Event(timestamp, display, preview, (r - x) * (b - y))
+                    area = (r - x) * (b - y)
+                    event = Event(
+                        timestamp, display, preview, area, significant=area >= w * h * 0.015
+                    )
                     with self._lock:
                         if self._stop.is_set():
                             break
@@ -287,8 +293,16 @@ class Vision:
                 or "Screen capture ended. Restart the assistant."
             )
 
+    def _due(self, event):
+        # Keep every selected preview for recall, but batch repeated animation.
+        # A dialog can jump ahead of a deferred small change on another display.
+        if not self.adaptive:
+            return event.time
+        interval = 0.85 if event.significant else 3.0
+        return self._last_call.get(event.display, -interval) + interval
+
     def _context(self):
-        display = next(iter(self._pending))
+        display = min(self._pending.values(), key=self._due).display
         event = self._pending.pop(display)
         past = [e for e in self._history if e.display == display and e.time < event.time]
         described = [e for e in past if e.note]
@@ -309,9 +323,14 @@ class Vision:
                     if not self._pending:
                         self._lock.wait(timeout=0.5)
                         continue
+                    remaining = min(map(self._due, self._pending.values())) - time.monotonic()
+                    if remaining > 0:
+                        self._lock.wait(timeout=min(remaining, 0.5))
+                        continue
                     frames = self._context()
                     event = frames[-1]
                     display = event.display
+                    self._last_call[display] = time.monotonic()
                 start = time.monotonic()
                 try:
                     note = self._describe(client, frames)
