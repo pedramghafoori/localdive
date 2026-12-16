@@ -53,7 +53,26 @@ def run(mode, seconds, synthetic):
     thread = threading.Thread(target=monitor, daemon=True)
     thread.start()
 
+    replay_indices = {}
+    motion = []
+    hits = {"loading": set(), "saved": set(), "dismissed": set()}
+    counts_extra = {}
+
+    def summarize(event, finished):
+        cycle, n = divmod(replay_indices[event.time], 150)
+        note = event.note.lower()
+        if 30 <= n < 90:
+            motion.append((finished - event.time) * 1000)
+            if "loading" in note:
+                hits["loading"].add(cycle)
+        elif 90 <= n < 96 and "records saved" in note:
+            hits["saved"].add(cycle)
+        elif n >= 96 and "document" in note and "saved" not in note:
+            hits["dismissed"].add(cycle)
+
     def record(frame, selected):
+        if synthetic and selected:
+            replay_indices[frame.time] = len(timings)
         timings.append(1000 * (time.monotonic() - frame.time))
 
     begin = time.monotonic()
@@ -68,26 +87,38 @@ def run(mode, seconds, synthetic):
             screen.backend.close()
         counts = dict(frames=len(timings))
         latencies = []
+        freshness = []
     else:
         feed = Vision(
-            semantic=mode in ("C", "D", "E"),
+            semantic=mode in ("C", "D", "E", "F"),
             replay=seconds * 30 if synthetic else 0,
             on_frame=record,
+            fluid=mode == "F",
         )
-        feed.adaptive = mode == "E"
+        feed.adaptive = mode in ("E", "F")
         if mode == "C":
             feed.preview_width = 640
             feed.tokens = 60
+        if synthetic:
+            feed.on_summary = summarize
         feed.start()
         try:
             feed.done.wait(seconds + 1 if synthetic else seconds)
             if feed.error:
                 raise RuntimeError(feed.error)
             if synthetic:
+                if seconds % 5 == 0:
+                    counts_extra = dict(
+                        cycles=seconds // 5,
+                        motion_source_fps=round(len(motion) / (seconds * 0.4), 3),
+                        motion_to_summary_ms=dist(motion),
+                        matched_cycles={k: len(v) for k, v in hits.items()},
+                    )
                 summary = feed.summary().lower()
                 print("Synthetic only:", summary, file=__import__("sys").stderr)
             counts = feed.stats.copy()
             latencies = list(feed.latencies)
+            freshness = list(feed.freshness)
         finally:
             feed.stop()
     elapsed = time.monotonic() - begin
@@ -100,9 +131,11 @@ def run(mode, seconds, synthetic):
                 synthetic=synthetic,
                 seconds=round(elapsed, 2),
                 **counts,
+                **counts_extra,
                 fps=round(counts["frames"] / elapsed, 2),
                 semantic_fps=round(counts.get("inferred", 0) / elapsed, 3),
                 capture_or_detect_ms=dist(timings),
+                frame_to_summary_ms=dist([x * 1000 for x in freshness]),
                 infer_ms=dist([x * 1000 for x in latencies]),
                 cpu=dist(cpu),
                 rss_MiB=dist(rss),
@@ -123,6 +156,6 @@ if __name__ == "__main__":
     p.add_argument("--synthetic", action="store_true")
     args = p.parse_args()
     for mode in args.modes:
-        if mode not in "ABCDE" or (args.synthetic and mode == "A"):
-            p.error("use ABCDE live, BCDE replay")
+        if mode not in "ABCDEF" or (args.synthetic and mode == "A"):
+            p.error("use ABCDEF live, BCDEF replay")
         run(mode, args.seconds, args.synthetic)

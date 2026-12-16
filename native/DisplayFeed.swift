@@ -133,7 +133,7 @@ func replay(_ count: Int, paced: Bool) {
         let sources = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly:true)
         guard let display = sources.displays.first(where: { $0.displayID == id })
             else { fail("Display unavailable") }
-        let assistant = sources.applications.filter { $0.bundleIdentifier == "org.localdive.vision" }
+        let assistant = sources.applications.filter { $0.bundleIdentifier == "org.localdive.vision" || $0.processID == getppid() }
         let filter = SCContentFilter(display:display, excludingApplications:assistant, exceptingWindows:[])
         let config = SCStreamConfiguration()
         let ratio = min(1.0, 1600.0 / max(display.frame.width, display.frame.height))

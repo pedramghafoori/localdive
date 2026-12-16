@@ -135,3 +135,40 @@ def test_repeated_motion_is_deferred_but_dialog_preempts():
     assert v._context() == [minor]
     v.adaptive = False
     assert v._due(minor) == minor.time
+
+
+def test_transition_urgency_survives_followup_and_preserves_flash():
+    v = Vision()
+    image = Image.new("RGB", (32, 32))
+    flash = Event(2, 1, image, 64)
+    minor = Event(2.1, 1, image, 1, significant=False)
+    v._last_call[1] = 1.9
+    for e in (flash, minor):
+        v._history.append(e)
+        v._queue(e)
+    assert v._due(minor) == pytest.approx(2.28)
+    assert v._context() == [flash, minor]
+
+
+def test_narrow_moving_change_distinguished_from_blink():
+    selector = Selector()
+    image = Image.new("RGB", (1280, 800))
+    selector.detect(image, 1)
+    image.paste("white", (8, 8, 16, 36))
+    selector.detect(image, 1.5)
+    image.paste("white", (16, 8, 24, 36))
+    selector.detect(image, 1.54)
+    assert selector.advancing and selector.motion == "right"
+    image.paste("black", (16, 8, 24, 36))
+    selector.detect(image, 1.58)
+    assert not selector.advancing and not selector.motion
+
+
+def test_foreground_and_motion_are_part_of_summary():
+    v = Vision()
+    event = Event(
+        time.monotonic(), 1, Image.new("RGB", (8, 8)), 64, "Loading", app="Finder", motion="right"
+    )
+    v._history.append(event)
+    assert "foreground Finder" in v.summary()
+    assert "moved right" in v.summary()
