@@ -16,17 +16,26 @@ from localdive.vision.models import PLAN, URL
 
 from .localizer import locate
 
+# Match the entire utterance. Never extract a launch from a longer instruction.
+_LAUNCH = re.compile(
+    r"(?:(?:can|could|would) you )?(?:please )?(?:open|launch)(?: up)? "
+    r"(?:the )?([a-z]+(?: [a-z]+)*?)(?: app| application)?(?: for me)?(?: please)?"
+)
+
 
 def direct(text):
     words = text.lower().strip(" .?!").split()
+    request = _LAUNCH.fullmatch(" ".join(text.lower().replace(",", " ").strip(" .?!").split()))
+    if request:
+        name = request.group(1)
+        for app in APPS:
+            spoken = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", app).lower()
+            if name in (app.lower(), spoken):
+                return dict(kind="open", app=app)
     if len(words) == 2:
         verb, name = words
         if verb == "scroll" and name in ("up", "down"):
             return dict(kind="scroll", direction=name)
-        if verb in ("open", "launch"):
-            for app in APPS:
-                if app.lower() == name:
-                    return dict(kind="open", app=app)
         if verb == "press" and name in KEYS:
             return dict(kind="key", key=name)
     if words[:1] == ["click"] and len(words) > 1:
@@ -157,8 +166,10 @@ class Assistant:
             except Exception as exc:
                 self.status(f"Error • {exc}. Repeat your instruction.")
             finally:
-                if cancel.is_set():
-                    self.status("Cancelled • Listening")
+                if cancel.is_set() and not self.shutdown.is_set() and self.cancel is cancel:
+                    self.status(
+                        "Error • Interrupted by input or speech. Check the screen before retrying."
+                    )
 
     def perform(self, text, cancel):
         steps = []
@@ -227,7 +238,11 @@ class Assistant:
             for _check in range(20):
                 if cancel.wait(0.05):
                     return
-                if not valid():
+                if kind == "open":
+                    # The launch itself changes the display before focus transfers.
+                    if self.front()[0] == action["app"]:
+                        break
+                elif not valid():
                     break
             if kind == "open":
                 if self.front()[0] != action["app"]:

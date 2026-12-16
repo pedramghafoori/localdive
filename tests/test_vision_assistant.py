@@ -72,3 +72,46 @@ def test_ground_rejects_missing(session, monkeypatch):
     with pytest.raises(ValueError, match="not found"):
         session.perform("click unknown", Event())
     session.control.execute.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "Open the calculator",
+        "Open Calculator, please.",
+        "Could you please open the Calculator app for me?",
+        "Please launch Calculator",
+        "Open up Calculator",
+    ],
+)
+def test_exact_launch_requests(phrase):
+    assert a.direct(phrase) == {"kind": "open", "app": "Calculator"}
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "Don't open Calculator",
+        "Open Calculator and send",
+        "Open any app",
+        "You said open Calculator",
+        "Open Calculator if ready",
+        "Please open Terminal",
+    ],
+)
+def test_no_launch_from_partial_or_unsupported_request(phrase):
+    assert a.direct(phrase) is None
+
+
+def test_launch_waits_for_foreground_after_visual_change(session):
+    session.front = Mock(
+        side_effect=[
+            ("Fixture", 42),
+            ("Fixture", 42),
+            ("Fixture", 42),
+            ("Calculator", 99),
+            ("Calculator", 99),
+        ]
+    )
+    assert session.perform("open the calculator", Event()) == "Opened Calculator"
+    session.control.execute.assert_called_once()

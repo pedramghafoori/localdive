@@ -6,10 +6,10 @@ This fork adds a native menu bar assistant to LocalDive. The original cross-plat
 
 In Finder, open the project’s `build/LocalDiveVision.app` and choose **Start / restart listening** from **○ Dive**. The filled circle means the service is starting or active. Open the menu for status, partial English transcripts and errors. Wait for **Listening** before speaking. Double Escape within 600 ms stops the assistant. Quit or Stop from the menu also works.
 
-Try “Open Calculator”, “Scroll down” with the pointer over a scrollable front window, “Click History”, “Press Tab”, or “What changed on this screen?” Keep the target app frontmost and the pointer on its display. Use headphones. Speech during playback interrupts the reply. Repeat your request once playback stops.
+Try “Open Calculator”, “Please open the calculator”, “Scroll down” with the pointer over a scrollable front window, “Click History”, “Press Tab”, or “What changed on this screen?” Keep the target app frontmost and the pointer on its display. Use headphones. Speech during playback interrupts the reply. Repeat your request once playback stops.
 
 * Direct voice commands can scroll or open Calculator, TextEdit, Safari, Finder, Notes and Calendar. Anyone audible nearby can trigger them. There is no wake word.
-* Clicks, navigation keys and every model-planned action require a fresh physical F8 (often Fn+F8) within 12 seconds. Review the app, label or global point first. For uncertain coordinates, cancel. Each plan stops after five steps. Moving the pointer or using the keyboard cancels work. Say “cancel” to interrupt.
+* Clicks, navigation keys and every model-planned action require a fresh physical F8 (often Fn+F8) within 12 seconds. Review the app, label or global point first. For uncertain coordinates, cancel. Each plan stops after five steps. Moving the pointer or using the keyboard cancels work. Pause briefly after a command and keep the pointer still until the app opens. If Dive reports an interruption, check the screen and repeat the command. Say “cancel” to interrupt.
 * There is no arbitrary typing, shell execution, purchasing or messaging tool. An approved click can still have consequences. Avoid sensitive workflows. A reported press confirms dispatch, not the business outcome.
 * Visual memory can miss, misread or repeat a change. The assistant may decline an action on a busy screen. Retry once animations settle. If capture disconnects, restart. Check the actual screen before retrying an action.
 
